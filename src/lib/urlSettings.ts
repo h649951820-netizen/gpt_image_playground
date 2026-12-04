@@ -13,9 +13,9 @@ import {
   normalizeReasoningEffort,
   normalizeStreamPartialImages,
 } from './apiProfiles'
-import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile } from './presetConfig'
+import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProfileLocked } from './presetConfig'
 
-const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'timeout']
+const URL_SETTING_KEYS = ['settings', 'profileId', 'showProfile', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'timeout']
 
 function getProfileDedupKey(profile: ApiProfile) {
   return JSON.stringify([
@@ -403,8 +403,20 @@ function buildRegularSettingsFromUrlParams(currentSettings: Partial<AppSettings>
 }
 
 export function buildSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
-  const result = isPresetConfigOnlyEnabled()
-    ? buildPresetConfigOnlySettingsFromUrlParams(currentSettings, searchParams, isPresetConfigParamsLocked())
-    : buildRegularSettingsFromUrlParams(currentSettings, searchParams)
-  return result
+  if (isPresetConfigOnlyEnabled()) {
+    return buildPresetConfigOnlySettingsFromUrlParams(currentSettings, searchParams, isPresetConfigParamsLocked())
+  }
+
+  const result = buildRegularSettingsFromUrlParams(currentSettings, searchParams)
+  const showProfiles = new Set(searchParams.getAll('showProfile').map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean))
+  if (!showProfiles.size) return result
+
+  const settings = normalizeSettings({ ...normalizeSettings(currentSettings), ...result })
+  const profiles = settings.profiles.map((profile) => {
+    if (profile.showInModelList || isPresetProfileLocked(profile.id)) return profile
+    return showProfiles.has(profile.id) || showProfiles.has(profile.baseUrl.replace(/\/+$/, ''))
+      ? { ...profile, showInModelList: true }
+      : profile
+  })
+  return profiles.every((profile, index) => profile === settings.profiles[index]) ? result : { ...settings, profiles }
 }

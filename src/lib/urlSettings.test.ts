@@ -33,6 +33,39 @@ async function importPresetConfigOnlyUrlSettings(options: { locked?: boolean, mu
 }
 
 describe('URL settings params', () => {
+  it.each(['saved-image', 'https://images.example.com/v1'])('shows an existing profile without replacing its key when importing a second channel (%s)', (selector) => {
+    const current = normalizeSettings({
+      profiles: [
+        {
+          id: 'saved-image',
+          name: 'Saved image',
+          provider: 'sb2api-async',
+          baseUrl: 'https://images.example.com/v1/',
+          apiKey: 'local-test-key',
+          model: 'saved-image-model',
+        },
+        createDefaultOpenAIProfile({ id: 'saved-text', apiMode: 'responses' }),
+      ],
+    })
+    const params = new URLSearchParams({
+      settings: JSON.stringify({
+        profiles: [
+          createDefaultOpenAIProfile({ id: 'second-image', name: 'Second image', model: 'second-image-model', showInModelList: true }),
+        ],
+      }),
+      showProfile: selector,
+    })
+    params.append('showProfile', 'missing-profile')
+
+    const next = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+    expect(next.activeProfileId).toBe('second-image')
+    expect(next.profiles).toHaveLength(3)
+    expect(next.profiles.find((profile) => profile.id === 'saved-image')).toEqual({ ...current.profiles[0], showInModelList: true })
+    expect(next.profiles.find((profile) => profile.id === 'saved-text')).toEqual(current.profiles[1])
+    clearUrlSettingParams(params)
+    expect(params.toString()).toBe('')
+  })
+
   it.each([false, true])('keeps other local settings when importing the initial API profile (changed: %s)', (changed) => {
     const current = normalizeSettings({
       ...DEFAULT_SETTINGS,
