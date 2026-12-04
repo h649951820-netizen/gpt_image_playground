@@ -6,7 +6,7 @@ import {
   DEFAULT_SETTINGS,
   normalizeSettings,
 } from './apiProfiles'
-import { buildSettingsFromUrlParams, clearUrlSettingParams, getExplicitUrlSettingsIds, hasUrlSettingParams } from './urlSettings'
+import { buildSettingsFromUrlParams, clearUrlSettingParams, getExplicitUrlSettingsIds, getLinkedAgentImageProfile, hasUrlSettingParams } from './urlSettings'
 import { buildApiUrl } from './devProxy'
 
 afterEach(() => {
@@ -33,6 +33,49 @@ async function importPresetConfigOnlyUrlSettings(options: { locked?: boolean, mu
 }
 
 describe('URL settings params', () => {
+  it('uses the imported image in Agent while retaining the existing text profile and gallery selection', () => {
+    const gallery = createDefaultOpenAIProfile({ id: 'gallery-image', apiMode: 'images' })
+    const deepSeek = createDefaultOpenAIProfile({ id: 'local-text', name: 'DeepSeek', apiMode: 'responses', apiKey: 'fake-text-key' })
+    const image = createDefaultOpenAIProfile({ id: 'lan-image', name: 'LAN Image', apiMode: 'images' })
+    const current = normalizeSettings({
+      profiles: [gallery, deepSeek],
+      activeProfileId: gallery.id,
+      agentApiConfigMode: 'native',
+      agentTextProfileId: deepSeek.id,
+      agentImageProfileId: gallery.id,
+    })
+    const params = new URLSearchParams({
+      settings: JSON.stringify({ profiles: [image] }),
+      agentImageProfileId: image.id,
+    })
+
+    const result = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+    expect(result).toMatchObject({
+      activeProfileId: gallery.id,
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: deepSeek.id,
+      agentImageProfileId: image.id,
+    })
+    expect(result.profiles.find((profile) => profile.id === deepSeek.id)).toEqual(current.profiles[1])
+    expect(getLinkedAgentImageProfile(result, params)?.id).toBe(image.id)
+    clearUrlSettingParams(params)
+    expect(params.toString()).toBe('')
+  })
+
+  it('ignores a request to use an existing profile in Agent unless it is explicitly included in the import', () => {
+    const existing = createDefaultOpenAIProfile({ id: 'existing-image', apiMode: 'images' })
+    const current = normalizeSettings({ profiles: [existing] })
+    const params = new URLSearchParams({
+      settings: JSON.stringify({ profiles: [createDefaultOpenAIProfile({ id: 'another-image' })] }),
+      agentImageProfileId: existing.id,
+    })
+
+    const result = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+    expect(result.activeProfileId).toBe('another-image')
+    expect(result.agentApiConfigMode).toBe('off')
+    expect(getLinkedAgentImageProfile(result, params)).toBeUndefined()
+  })
+
   it.each(['saved-image', 'https://images.example.com/v1'])('shows an existing profile without replacing its key when importing a second channel (%s)', (selector) => {
     const current = normalizeSettings({
       profiles: [

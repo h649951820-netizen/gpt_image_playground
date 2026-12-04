@@ -4,7 +4,7 @@ import { createDefaultOpenAIProfile, getApiProviderLabel, getCustomProviderDefin
 import { normalizeBaseUrl } from './devProxy'
 import { getPresetConfig } from './presetConfig'
 import { readRuntimeEnv } from './runtimeEnv'
-import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
+import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getLinkedAgentImageProfile, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
 
 /** 导入确认框中的一个参数变化：before 为删除行，after 为新增行，note 为不变的说明 */
 export interface ImportLinkDiffRow {
@@ -101,6 +101,8 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       })
     : settings
   const next = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+  const agentImage = getLinkedAgentImageProfile(next, params)
+  const agentText = next.profiles.find((profile) => profile.id === next.agentTextProfileId)
 
   // 链接内容不可信：先把空白折叠成空格，防止伪造换行；名称等过长时截断，主机名始终完整显示
   const text = (value: string) => value.replace(/\s+/g, ' ').trim()
@@ -210,6 +212,20 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       }
     }),
   ]
+  if (agentImage) {
+    groups.push({
+      title: 'Agent 配置',
+      rows: [
+        { label: '模式', after: { text: '混合', fixed: true } },
+        { label: '图像模型 API 配置', after: literal(name(agentImage.name)) },
+        {
+          label: '文本模型 API 配置',
+          after: agentText ? literal(name(agentText.name)) : { text: '待选择', hint: true },
+          ...(!agentText?.apiKey.trim() ? { note: '使用 Agent 前需要配置可用的文本模型及其 API Key' } : {}),
+        },
+      ],
+    })
+  }
   const count = modified.length + added.length
   const restoredNames = [...restoredProviders, ...restoredProfiles].map((item) => name(item.name))
 
@@ -231,10 +247,12 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
           ? `已存在相同的配置，导入后将切换到「${name(switched.name)}」。`
           : restoredNames.length
             ? '链接将恢复已删除的预置配置。'
-            : '链接中的配置不会改变当前设置（已存在相同配置，或受当前部署限制）。'
+            : agentImage
+              ? '链接将应用下方的图像配置并打开 Agent。'
+              : '链接中的配置不会改变当前设置（已存在相同配置，或受当前部署限制）。'
 
   return {
-    hasConfigChanges: count + providerCounts.length + restoredNames.length > 0,
+    hasConfigChanges: Boolean(agentImage) || count + providerCounts.length + restoredNames.length > 0,
     summary,
     notes: [
       ...(restoredNames.length ? [`将恢复预置配置：${restoredNames.join('、')}`] : []),

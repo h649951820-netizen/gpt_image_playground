@@ -48,6 +48,26 @@ describe('parseImportLink', () => {
 })
 
 describe('describeImportLink', () => {
+  it('shows the Agent pairing when reapplying an already imported image profile', () => {
+    const image = createDefaultOpenAIProfile({ id: 'lan-image', name: 'LAN Image', apiMode: 'images' })
+    const text = createDefaultOpenAIProfile({ id: 'local-text', name: 'DeepSeek', apiMode: 'responses', apiKey: 'fake-text-key' })
+    const settings = normalizeSettings({
+      profiles: [image, text],
+      agentApiConfigMode: 'hybrid',
+      agentImageProfileId: image.id,
+      agentTextProfileId: text.id,
+    })
+    const desc = describeImportLink(new URLSearchParams({
+      settings: JSON.stringify({ profiles: [image] }),
+      agentImageProfileId: image.id,
+    }), settings)
+
+    expect(desc.hasConfigChanges).toBe(true)
+    expect(row(desc, 'Agent 配置', '图像模型 API 配置')?.after?.text).toBe(image.name)
+    expect(row(desc, 'Agent 配置', '文本模型 API 配置')?.after?.text).toBe(text.name)
+    expect(allText(desc)).not.toContain(text.apiKey)
+  })
+
   const current = () => {
     const settings = normalizeSettings({})
     return normalizeSettings({

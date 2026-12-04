@@ -8,7 +8,7 @@ import { normalizeSettings } from '../lib/apiProfiles'
 import { describeImportLink, handledImportLinks, parseImportLink } from '../lib/importLink'
 import { isTauri } from '../lib/platform'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
-import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds } from '../lib/urlSettings'
+import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getLinkedAgentImageProfile } from '../lib/urlSettings'
 import ImportLinkDiff from '../components/ImportLinkDiff'
 
 /** 按链接参数计算导入后的设置；需在预置配置加载完成后调用 */
@@ -73,12 +73,19 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
           const before = normalizeSettings(state.settings)
           state.setSettings(await applyUrlSettings(state.settings, params))
           // 以写入后 store 中的实际结果判断，部署策略可能把修改还原
-          const after = normalizeSettings(useStore.getState().settings)
-          if (JSON.stringify(after) === JSON.stringify(before)) return
-          // 恢复原活动配置时同步还原地址、模型等派生字段，只剩切换时配置内容应一致
-          const switched = after.activeProfileId !== before.activeProfileId
-            && JSON.stringify(normalizeSettings({ ...after, activeProfileId: before.activeProfileId })) === JSON.stringify(before)
-          state.showToast(switched ? `已切换到「${after.profiles.find((profile) => profile.id === after.activeProfileId)?.name}」` : '配置已导入', 'success')
+          const current = useStore.getState()
+          const after = normalizeSettings(current.settings)
+          if (JSON.stringify(after) !== JSON.stringify(before)) {
+            // 恢复原活动配置时同步还原地址、模型等派生字段，只剩切换时配置内容应一致
+            const switched = after.activeProfileId !== before.activeProfileId
+              && JSON.stringify(normalizeSettings({ ...after, activeProfileId: before.activeProfileId })) === JSON.stringify(before)
+            current.showToast(switched ? `已切换到「${after.profiles.find((profile) => profile.id === after.activeProfileId)?.name}」` : '配置已导入', 'success')
+          }
+          if (current.appMode !== 'agent' && getLinkedAgentImageProfile(after, params)) {
+            current.setAppMode('agent')
+            // 文本配置不完整时保留 Agent 自己的设置提示。
+            if (useStore.getState().confirmDialog !== dialog) return false
+          }
         } catch (err) {
           console.error('导入链接中的配置失败：', err)
           useStore.getState().showToast('导入配置失败', 'error')

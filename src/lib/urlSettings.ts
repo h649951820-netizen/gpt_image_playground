@@ -6,16 +6,18 @@ import {
   DEFAULT_IMAGES_MODEL,
   DEFAULT_RESPONSES_MODEL,
   findEquivalentApiProfile,
+  getAgentTextApiProfile,
   getApiProfileContentKey,
+  isAgentTextApiProfile,
   mergeImportedSettings,
   normalizeModelList,
   normalizeSettings,
   normalizeReasoningEffort,
   normalizeStreamPartialImages,
 } from './apiProfiles'
-import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProfileLocked } from './presetConfig'
+import { isPresetAgentFieldLocked, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProfileLocked } from './presetConfig'
 
-const URL_SETTING_KEYS = ['settings', 'profileId', 'showProfile', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'timeout']
+const URL_SETTING_KEYS = ['settings', 'profileId', 'showProfile', 'agentImageProfileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'timeout']
 
 function getProfileDedupKey(profile: ApiProfile) {
   return JSON.stringify([
@@ -70,6 +72,23 @@ export function getUrlSettingsPayload(searchParams: URLSearchParams): unknown | 
   } catch {
     return null
   }
+}
+
+function getRequestedAgentImageProfileId(searchParams: URLSearchParams) {
+  const id = searchParams.get('agentImageProfileId')?.trim()
+  if (!id || isPresetConfigOnlyEnabled() || isPresetAgentFieldLocked('apiConfigMode') || isPresetAgentFieldLocked('imageProfileId')) return undefined
+  const payload = getUrlSettingsPayload(searchParams) as { profiles?: unknown } | null
+  const profiles = payload?.profiles
+  return Array.isArray(profiles) && profiles.some((profile) =>
+    profile && typeof profile === 'object' && typeof profile.id === 'string' && profile.id.trim() === id)
+    ? id
+    : undefined
+}
+
+export function getLinkedAgentImageProfile(settings: AppSettings, searchParams: URLSearchParams) {
+  const id = getRequestedAgentImageProfileId(searchParams)
+  if (!id || settings.agentApiConfigMode !== 'hybrid' || settings.agentImageProfileId !== id) return undefined
+  return settings.profiles.find((profile) => profile.id === id && !isAgentTextApiProfile(profile))
 }
 
 export function getExplicitUrlSettingsIds(searchParams: URLSearchParams) {
@@ -409,14 +428,27 @@ export function buildSettingsFromUrlParams(currentSettings: Partial<AppSettings>
 
   const result = buildRegularSettingsFromUrlParams(currentSettings, searchParams)
   const showProfiles = new Set(searchParams.getAll('showProfile').map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean))
-  if (!showProfiles.size) return result
+  const agentImageProfileId = getRequestedAgentImageProfileId(searchParams)
+  if (!showProfiles.size && !agentImageProfileId) return result
 
-  const settings = normalizeSettings({ ...normalizeSettings(currentSettings), ...result })
+  const current = normalizeSettings(currentSettings)
+  const settings = normalizeSettings({ ...current, ...result })
   const profiles = settings.profiles.map((profile) => {
     if (profile.showInModelList || isPresetProfileLocked(profile.id)) return profile
     return showProfiles.has(profile.id) || showProfiles.has(profile.baseUrl.replace(/\/+$/, ''))
       ? { ...profile, showInModelList: true }
       : profile
   })
+  if (agentImageProfileId && profiles.some((profile) => profile.id === agentImageProfileId && !isAgentTextApiProfile(profile))) {
+    const text = getAgentTextApiProfile(current)
+    return normalizeSettings({
+      ...settings,
+      profiles,
+      activeProfileId: current.activeProfileId,
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: text && isAgentTextApiProfile(text) ? text.id : current.agentTextProfileId,
+      agentImageProfileId,
+    })
+  }
   return profiles.every((profile, index) => profile === settings.profiles[index]) ? result : { ...settings, profiles }
 }
