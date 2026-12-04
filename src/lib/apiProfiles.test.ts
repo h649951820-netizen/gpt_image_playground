@@ -1821,6 +1821,29 @@ describe('homepage model groups', () => {
     ])
   })
 
+  it('lets hybrid Agent pick original image providers alongside an imported local provider', () => {
+    const settings = normalizeSettings({
+      profiles: [
+        profile('relay', 'gpt-image-2.6-sunburst,gpt-image-2', { apiMode: 'images' }),
+        profile('text', 'deepseek-flash', { apiMode: 'responses', showInModelList: true }),
+        profile('empty', 'unused', { apiKey: '' }),
+        profile('local', 'flux-3-klein', { showInModelList: true }),
+      ],
+      activeProfileId: 'relay',
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: 'text',
+      agentImageProfileId: 'local',
+    })
+
+    expect(getApiProfileModelGroups(settings, 'local', true, 'agent').map(({ profileId, models }) => ({ profileId, models }))).toEqual([
+      { profileId: 'local', models: ['flux-3-klein'] },
+      { profileId: 'relay', models: ['gpt-image-2.6-sunburst', 'gpt-image-2'] },
+    ])
+    expect(getApiProfileModelGroups(settings, 'relay', true, 'agent').map((group) => group.profileId)).toEqual(['relay', 'local'])
+    expect(getApiProfileModelGroups(settings, 'local', false, 'agent').map((group) => group.profileId)).toEqual(['local'])
+    expect(getApiProfileModelGroups(settings, 'local').map((group) => group.profileId)).toEqual(['local', 'text'])
+  })
+
   it('keeps every model of a temporarily reused profile regardless of homepage visibility', () => {
     const settings = normalizeSettings({
       profiles: [profile('a', 'm1', { showInModelList: true }), profile('b', 'm2,m3')],

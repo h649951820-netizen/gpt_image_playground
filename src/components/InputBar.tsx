@@ -5,6 +5,7 @@ import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import { getInputImageLimit, getInputImageProfile } from '../lib/inputImageLimits'
 import { getActiveAgentRounds } from '../lib/agentConversationState'
 import { createSettingsForApiProfile, getCustomProviderDefinition, getActiveApiProfile, getAgentImageApiProfile, getApiProfileModelGroups } from '../lib/apiProfiles'
+import { getPresetProfileIds, isPresetAgentFieldLocked, isPresetConfigOnlyEnabled } from '../lib/presetConfig'
 import { getImageModelFamily } from '../lib/imageModels'
 import { getImageSearchSupport, getImageThinkingSupport } from '../lib/imageSearch'
 import { ensureImageCached, getCachedImage } from '../lib/imageCache'
@@ -447,11 +448,16 @@ export default function InputBar() {
   ), [appMode, settings, settingsActiveProfile])
   const activeProfile = useMemo(() => getInputImageProfile({ settings, appMode, reusedTaskApiProfileId, reusedTaskApiModel }), [settings, appMode, reusedTaskApiProfileId, reusedTaskApiModel])
   const isTemporarilyReusedProfile = activeProfile.id !== currentActiveProfile.id
-  // 首页可选择其他勾选了展示在输入框模型列表中的配置；Agent 和临时复用其他配置时只列出当前配置
-  const canSwitchProfile = appMode === 'gallery' && !isTemporarilyReusedProfile
-  const visibleModelGroups = useMemo(() => (
-    getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile)
-  ), [settings, activeProfile.id, canSwitchProfile])
+  const canSwitchProfile = !isTemporarilyReusedProfile && (
+    appMode === 'gallery'
+    || (settings.agentApiConfigMode === 'hybrid' && !isPresetAgentFieldLocked('imageProfileId'))
+  )
+  const visibleModelGroups = useMemo(() => {
+    const groups = getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile, appMode)
+    if (appMode !== 'agent' || !isPresetConfigOnlyEnabled()) return groups
+    const presetIds = getPresetProfileIds()
+    return groups.filter((group) => group.profileId === activeProfile.id || presetIds.has(group.profileId))
+  }, [settings, activeProfile.id, canSwitchProfile, appMode])
   const handleModelChange = useCallback((model: string) => {
     // 临时复用其他配置时只切换本次复用的模型，不改动该配置记住的选择
     if (isTemporarilyReusedProfile) {
@@ -469,10 +475,10 @@ export default function InputBar() {
     }
     // 切换配置时一并记住该配置选中的模型
     setSettings({
-      activeProfileId: profileId,
+      ...(appMode === 'agent' ? { agentImageProfileId: profileId } : { activeProfileId: profileId }),
       profiles: settings.profiles.map((profile) => profile.id === profileId ? { ...profile, selectedModel: model } : profile),
     })
-  }, [activeProfile.id, canSwitchProfile, handleModelChange, setSettings, settings.profiles])
+  }, [activeProfile.id, appMode, canSwitchProfile, handleModelChange, setSettings, settings.profiles])
   const openApiSettings = useCallback(() => {
     setShowSettings(true, 'api')
   }, [setShowSettings])

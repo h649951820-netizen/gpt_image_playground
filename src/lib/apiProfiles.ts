@@ -1034,18 +1034,24 @@ export interface ApiProfileModelGroup {
 }
 
 /**
- * 实际使用的配置排在最前；允许跨配置选择时，追加开启展示的配置并保持原有顺序。
+ * 实际使用的配置排在最前。画廊按展示开关列出其他配置，Agent 也列出已配置好的图像通道。
  * 模型列表从保存的配置读取，解析后的运行时配置只包含当前选中的模型。
  */
 export function getApiProfileModelGroups(
   settings: Partial<AppSettings> | unknown,
   activeProfileId?: string,
   canSwitchProfile = true,
+  mode: 'gallery' | 'agent' = 'gallery',
 ): ApiProfileModelGroup[] {
   const normalized = normalizeSettings(settings)
   const currentId = activeProfileId ?? normalized.activeProfileId
   const groups = normalized.profiles
-    .filter((profile) => profile.id === currentId || (canSwitchProfile && profile.showInModelList))
+    .filter((profile) => profile.id === currentId || (canSwitchProfile && (
+      mode === 'gallery'
+        ? profile.showInModelList
+        : profile.id !== normalized.agentTextProfileId && (profile.showInModelList
+          || (!isAgentTextApiProfile(profile) && !validateApiProfile(profile)))
+    )))
     .map((profile) => ({
       profileId: profile.id,
       name: profile.name,
