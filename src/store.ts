@@ -3031,6 +3031,9 @@ async function executeAgentRound(
     }
     let reachedToolLimit = resume ? toolCallsUsed >= maxToolCalls : false
     let pendingToolTextSeparator = false
+    const isH3 = imageProfile.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL
+    const h3Failures = new Map<string, string>()
+    let repeatedH3Error = ''
 
     // Helper: resolve reference image ids to data URLs for batch image calls
     const resolveReferenceImages = async (referenceIds: string[]): Promise<{ dataUrls: string[]; imageIds: string[]; sourceUrls: (string | null)[] }> => {
@@ -3164,6 +3167,14 @@ async function executeAgentRound(
       const referenceIds = uniqueIds(extractAgentReferenceIds(item.prompt))
       const references = await resolveReferenceImages(referenceIds)
       const toolCallId = callId || genId()
+      const isLocalEdit = isH3 && references.dataUrls.length === 1
+      const sourceImageId = isLocalEdit ? references.imageIds[0] : undefined
+      const recordFailure = (error: string) => {
+        if (!sourceImageId) return
+        const message = error.trim()
+        if (h3Failures.get(sourceImageId) === message) repeatedH3Error = message
+        h3Failures.set(sourceImageId, message)
+      }
       const taskParams = {
         ...normalizeParamsForSettings(imageParams, imageRequestSettings, { hasInputImages: references.dataUrls.length > 0, agent: true }),
         n: 1,
@@ -3177,12 +3188,11 @@ async function executeAgentRound(
       })
 
       try {
+        if (isH3) toolCallsUsed += 1
         const result = await callHybridImageApiSingle({
           taskId,
           prompt: item.prompt,
-          userEditRequest: imageProfile.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL && references.dataUrls.length === 1
-            ? stripImageMentionMarkers(userMessage.content).trim()
-            : undefined,
+          userEditRequest: isLocalEdit ? stripImageMentionMarkers(userMessage.content).trim() : undefined,
           referenceImageDataUrls: references.dataUrls,
           referenceImageSourceUrls: references.sourceUrls,
           taskParams,
@@ -3201,19 +3211,22 @@ async function executeAgentRound(
         if (result.image) {
           const completed = await completeAgentImageTask({ ...result.image, toolCallId }, result.rawResponsePayload)
           if (completed.committed) {
-            toolCallsUsed += 1
+            if (sourceImageId) h3Failures.delete(sourceImageId)
+            if (!isH3) toolCallsUsed += 1
             return JSON.stringify({ id: item.id, status: 'done' })
           }
           return null
         }
 
         failAgentImageTask(toolCallId, result.error!, result.rawResponsePayload)
+        if (result.error) recordFailure(result.error)
         return JSON.stringify({ id: item.id, status: 'error', error: result.error })
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err)
         if (controller.signal.aborted) throw createAgentAbortError()
         if (pauseAgentImageTaskForRecovery(toolCallId, err)) throw createAgentRecoveryPauseError()
         failAgentImageTask(toolCallId, error)
+        recordFailure(error)
         return JSON.stringify({ id: item.id, status: 'error', error })
       }
     }
@@ -3613,6 +3626,11 @@ async function executeAgentRound(
         rounds: current.rounds.map((item) => item.id === roundId ? { ...item, responseId: lastResponseId, responseOutput: accumulatedOutputItemsWithFunctionOutputs } : item),
       }))
 
+      if (repeatedH3Error) {
+        accumulatedOutputItems = accumulatedOutputItemsWithFunctionOutputs
+        break
+      }
+
       if (toolCallsUsed >= maxToolCalls) {
         reachedToolLimit = true
         break
@@ -3657,7 +3675,9 @@ async function executeAgentRound(
     const responseOutput = latestRound
       ? scrubResponseOutputForDeletedAgentTasks(latestRound, accumulatedOutputItems, deletedTasks, [...latestTasks, ...deletedTasks])
       : accumulatedOutputItems
-    const limitNotice = reachedToolLimit ? `已达到最大工具调用次数（${maxToolCalls}），已停止自动续跑。` : ''
+    const limitNotice = repeatedH3Error
+      ? `同一张图两次遇到相同错误，已停止自动重试。原因是${repeatedH3Error}`
+      : reachedToolLimit ? `已达到最大工具调用次数（${maxToolCalls}），已停止自动续跑。` : ''
     const joinedText = textSegments.join('\n\n').trim()
     const finalContent = [joinedText, limitNotice]
       .filter(Boolean)
