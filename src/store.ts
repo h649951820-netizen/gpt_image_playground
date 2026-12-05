@@ -3031,7 +3031,8 @@ async function executeAgentRound(
     }
     let reachedToolLimit = resume ? toolCallsUsed >= maxToolCalls : false
     let pendingToolTextSeparator = false
-    const isH3 = imageProfile.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL
+    const is5090 = imageProfile.provider === FEI_5090_PROVIDER_ID
+    const isH3 = is5090 && imageProfile.model === FEI_5090_H3_MODEL
     const h3Failures = new Map<string, string>()
     let repeatedH3Error = ''
 
@@ -3105,7 +3106,7 @@ async function executeAgentRound(
       opts.signal.addEventListener('abort', abortFromRound, { once: true })
       taskRequestControllers.set(opts.taskId, requestController)
       const editPrompt = replaceImageMentionsForApi(opts.prompt, opts.referenceImageDataUrls.length)
-      // 目标语言和单位以用户原话为准，Agent 的图像说明补充位置和排版。
+      // 目标画幅、语言和单位以用户原话为准，Agent 的编辑说明补充图像细节。
       const prompt = opts.userEditRequest ? `原始要求：${opts.userEditRequest}\n\n编辑说明：${editPrompt}` : editPrompt
       const result = await callImageApi({
         settings: imageRequestSettings,
@@ -3192,7 +3193,7 @@ async function executeAgentRound(
         const result = await callHybridImageApiSingle({
           taskId,
           prompt: item.prompt,
-          userEditRequest: isLocalEdit ? stripImageMentionMarkers(userMessage.content).trim() : undefined,
+          userEditRequest: is5090 && references.dataUrls.length === 1 ? stripImageMentionMarkers(userMessage.content).trim() : undefined,
           referenceImageDataUrls: references.dataUrls,
           referenceImageSourceUrls: references.sourceUrls,
           taskParams,
