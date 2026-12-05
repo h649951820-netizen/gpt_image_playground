@@ -3164,7 +3164,7 @@ async function executeAgentRound(
       const item = parseSingleImageCallArguments(functionCallItem.arguments ?? '')
       if (!item) return JSON.stringify({ error: 'Invalid or empty image arguments' })
 
-      const referenceIds = uniqueIds(extractAgentReferenceIds(item.prompt))
+      const referenceIds = uniqueIds(extractAgentReferenceIds(item.prompt, isH3 ? round : undefined))
       const references = await resolveReferenceImages(referenceIds)
       const toolCallId = callId || genId()
       const isLocalEdit = isH3 && references.dataUrls.length === 1

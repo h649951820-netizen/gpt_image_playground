@@ -33,8 +33,12 @@ export function collectAgentRoundOutputImageSlots(round: AgentRound, tasks: Task
   return slots
 }
 
-export function extractAgentReferenceIds(text: string) {
-  return Array.from(text.matchAll(AGENT_REF_TAG_RE), (match) => match[2]).filter((id): id is string => Boolean(id))
+export function extractAgentReferenceIds(text: string, firstEditRound?: AgentRound) {
+  const references = Array.from(text.matchAll(AGENT_REF_TAG_RE), (match) => match[2]).filter((id): id is string => Boolean(id))
+  if (references.length === 0 && firstEditRound?.index === 1 && firstEditRound.inputImageIds.length === 1) {
+    return [getAgentCurrentReferenceId(firstEditRound, 0)]
+  }
+  return references
 }
 
 export function resolveAgentPromptImageReferences(prompt: string, rounds: AgentRound[], tasks: TaskRecord[]) {

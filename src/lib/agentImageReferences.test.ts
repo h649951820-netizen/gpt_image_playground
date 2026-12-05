@@ -42,6 +42,14 @@ describe('agent image references', () => {
     ])
   })
 
+  it('can use the single attachment of the first editing round when the tool omits its reference', () => {
+    const first = round({ inputImageIds: ['image-a'] })
+    expect(extractAgentReferenceIds('把尺寸换成英寸并翻译中文', first)).toEqual(['round-1-reference-1'])
+    expect(extractAgentReferenceIds('改 <ref id="round-2-image-1" />', first)).toEqual(['round-2-image-1'])
+    expect(extractAgentReferenceIds('改颜色', round({ inputImageIds: ['a', 'b'] }))).toEqual([])
+    expect(extractAgentReferenceIds('改颜色', round({ index: 2, inputImageIds: ['image-a'] }))).toEqual([])
+  })
+
   it('resolves previous round image references from visible text', () => {
     const rounds = [
       round({ index: 1, outputTaskIds: ['task-a'] }),
