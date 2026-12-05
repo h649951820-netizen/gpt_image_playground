@@ -84,6 +84,36 @@ describe('callAgentResponsesApi', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['minimax-h3-image', 'flux-3-klein'])('uses the same Agent text model with 5090 %s', async (model) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ output: [] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    }))
+    const profile = createDefaultOpenAIProfile({ apiKey: 'demo-text', apiMode: 'responses', model: 'deepseek-flash' })
+    const imageProfile = { ...createDefaultOpenAIProfile(), provider: 'custom-fei-qwen-5090', model }
+    const input = [{
+      role: 'user',
+      content: [
+        { type: 'input_text', text: '翻译参考图 <ref id="input-1" />' },
+        { type: 'input_image', image_url: 'data:image/png;base64,dGVzdA==' },
+      ],
+    }]
+
+    await callAgentResponsesApi({
+      settings: { ...DEFAULT_SETTINGS, agentApiConfigMode: 'hybrid' },
+      profile,
+      imageProfile,
+      params: DEFAULT_PARAMS,
+      input,
+    })
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
+    expect(body.model).toBe('deepseek-flash')
+    expect(body.tools.some((tool: { name?: string }) => tool.name === 'generate_image')).toBe(true)
+    expect(body.input[0].content[0]).toEqual(input[0].content[0])
+    expect(body.input[0].content).toHaveLength(model === 'minimax-h3-image' ? 1 : 2)
+    expect(body.instructions.includes('5090 product photo editing')).toBe(model === 'minimax-h3-image')
+  })
+
   it('收到响应头后流式停顿时仍按超时中止，并给出中文原因', async () => {
     // 与浏览器一致：信号中止后，读取中的响应体以 signal.reason 报错
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {

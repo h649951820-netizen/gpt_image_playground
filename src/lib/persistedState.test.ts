@@ -87,6 +87,29 @@ describe('persisted state codec', () => {
     expect(normalizePersistedState({}, fallback(), 100)!.state.settings.profiles[0].imageGenerationModel).toBe(DEFAULT_IMAGES_MODEL)
   })
 
+  it('adds H3 to the installed 5090 profile and keeps the existing Agent selections', () => {
+    const relay = { id: 'mikoto-image', model: 'gpt-image-2.6-sunburst, gpt-image-2', apiKey: 'demo-image' }
+    const text = { id: 'deepseek-text', apiMode: 'responses', model: 'deepseek-flash', apiKey: 'demo-text' }
+    const local = {
+      id: 'fei-5090-qwen-image-2.1',
+      provider: 'custom-fei-qwen-5090',
+      model: 'flux-3-klein, qwen-image-2.1',
+      selectedModel: 'flux-3-klein',
+    }
+    const settings = {
+      profiles: [relay, text, local],
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: text.id,
+      agentImageProfileId: local.id,
+    }
+    expect(migratePersistedState({ settings }, 2)).toMatchObject({
+      settings: {
+        ...settings,
+        profiles: [relay, text, { ...local, model: 'flux-3-klein, qwen-image-2.1, minimax-h3-image' }],
+      },
+    })
+  })
+
   it.each(['xhigh', 'max'] as const)('restores the %s GPT Image 2.5 quality level', (quality) => {
     const result = normalizePersistedState({ params: { ...DEFAULT_PARAMS, quality } }, fallback(), 100)!
 

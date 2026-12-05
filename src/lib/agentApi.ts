@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
+import { FEI_5090_H3_MODEL, FEI_5090_PROVIDER_ID } from './apiProfiles'
 import { assertInputImageLimit } from './inputImageLimits'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { applyGptImage26Params, appendStreamingFormatHint, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResultBase64, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, pickActualParams, PROMPT_REWRITE_GUARD_PREFIX } from './imageApiShared'
@@ -63,7 +64,7 @@ const AGENT_MATH_FORMATTING_INSTRUCTIONS = [
   '- Do not use LaTeX delimiters like `\\(...\\)` or `\\[...\\]` in visible assistant text.',
 ].join('\n')
 
-function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
+function createAgentInstructions(settings: AppSettings, codexCliSize?: string, localH3 = false) {
   const maxToolRounds = Number.isFinite(settings.agentMaxToolRounds)
     ? Math.max(1, Math.trunc(settings.agentMaxToolRounds))
     : DEFAULT_AGENT_MAX_TOOL_ROUNDS
@@ -83,6 +84,16 @@ function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
     '- When web_search is available, use it only when current external information would improve the answer or the user asks for research/news/facts.',
     '- When the requested task is complete, stop calling tools and provide the final response.',
   ]
+
+  if (localH3) {
+    instructions.push(
+      '',
+      '## 5090 product photo editing',
+      '- The source photo is available to the local image editing tool through its reference tag. Include the tag in the tool prompt and identify the product photo as the first reference.',
+      '- For size annotations, pass the exact supplied numbers and units and specify which visible edge represents each dimension. Ask for any needed measurement the user has not supplied. Preserve the product and photo.',
+      '- For translation, specify the target language and the exact area to replace. Quote the exact replacement text if it is given by the user or translated from source words supplied in the conversation. The local editor can read words from the image when they are not supplied. Keep other text and image regions intact.',
+    )
+  }
 
   if (codexCliSize && codexCliSize !== 'auto') {
     instructions.push('', `- Start every image prompt with exactly "Generate at ${codexCliSize} resolution." followed by a space.`)
@@ -620,10 +631,19 @@ export async function callAgentResponsesApi(opts: {
   signal?.addEventListener('abort', abortFromCaller, { once: true })
 
   try {
+    const localH3 = settings.agentApiConfigMode === 'hybrid'
+      && imageProfile?.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL
+    // 本地工作流读取参考图，文字模型只需要图片引用标记和任务说明。
+    const textInput = localH3 && Array.isArray(input)
+      ? input.map((item) => {
+          if (!item || !Array.isArray(item.content)) return item
+          return { ...item, content: item.content.filter((part: { type?: string } | null) => part?.type !== 'input_image') }
+        })
+      : input
     const body: Record<string, unknown> = {
       model: profile.model,
-      instructions: createAgentInstructions(settings, (imageProfile ?? profile).codexCli ? params.size : undefined),
-      input,
+      instructions: createAgentInstructions(settings, (imageProfile ?? profile).codexCli ? params.size : undefined, localH3),
+      input: textInput,
       tools: createAgentTools(params, profile, settings, maskDataUrl),
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }

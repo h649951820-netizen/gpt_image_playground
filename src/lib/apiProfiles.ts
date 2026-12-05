@@ -55,6 +55,9 @@ export const NATIVE_IMAGE_PROVIDERS = {
 }
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
 export const DEFAULT_API_TIMEOUT = 600
+export const FEI_5090_PROVIDER_ID = 'custom-fei-qwen-5090'
+export const FEI_5090_PROFILE_ID = 'fei-5090-qwen-image-2.1'
+export const FEI_5090_H3_MODEL = 'minimax-h3-image'
 
 const BUILT_IN_PROVIDER_IDS = new Set<ApiProvider>(['openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'fal'])
 const DEFAULT_CUSTOM_PROVIDER_PATHS = {
@@ -1269,7 +1272,17 @@ export function mergeImportedSettings(
       : { ...mappedProfile, id: createImportedProfileId(mappedProfile.provider, new Set(profiles.map((item) => item.id))) }
     const sameIdIdx = profiles.findIndex((item) => item.id === profile.id)
     if (sameIdIdx >= 0) {
-      profiles[sameIdIdx] = profile
+      const saved = profiles[sameIdIdx]
+      profiles[sameIdIdx] = profile.id === FEI_5090_PROFILE_ID
+        && profile.provider === FEI_5090_PROVIDER_ID && saved.provider === profile.provider
+        && saved.baseUrl.replace(/\/+$/, '') === profile.baseUrl.replace(/\/+$/, '')
+        ? {
+            ...saved,
+            model: normalizeModelList(`${saved.model}, ${profile.model}`),
+            selectedModel: profile.selectedModel ?? saved.selectedModel,
+            showInModelList: saved.showInModelList || profile.showInModelList,
+          }
+        : profile
       continue
     }
     profiles.push(profile)

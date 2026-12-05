@@ -1844,6 +1844,44 @@ describe('homepage model groups', () => {
     expect(getApiProfileModelGroups(settings, 'local').map((group) => group.profileId)).toEqual(['local', 'text'])
   })
 
+  it('updates the 5090 channel by ID without replacing its saved models or the Agent text profile', () => {
+    const provider = {
+      id: 'custom-fei-qwen-5090',
+      name: '5090 本地改图',
+      submit: { path: 'image-jobs', method: 'POST' },
+    }
+    const local = {
+      ...profile('fei-5090-qwen-image-2.1', 'qwen-image-2.1, flux-3-klein', {
+        baseUrl: 'http://192.0.2.10:8791/v1/',
+        showInModelList: true,
+        selectedModel: 'flux-3-klein',
+      }),
+      provider: provider.id,
+    }
+    const text = profile('deepseek-text', 'deepseek-flash', { apiMode: 'responses', apiKey: 'demo-text' })
+    const relay = profile('mikoto-image', 'gpt-image-2.6-sunburst, gpt-image-2')
+    const current = normalizeSettings({
+      profiles: [relay, text, local],
+      customProviders: [provider],
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: text.id,
+      agentImageProfileId: local.id,
+    })
+
+    const updated = mergeImportedSettings(current, {
+      customProviders: [provider],
+      profiles: [{ ...local, model: 'flux-3-klein, minimax-h3-image', selectedModel: 'minimax-h3-image' }],
+    })
+
+    expect(updated.agentTextProfileId).toBe(text.id)
+    expect(updated.profiles.slice(0, 2)).toEqual(current.profiles.slice(0, 2))
+    expect(updated.profiles).toHaveLength(3)
+    expect(getAgentImageApiProfile(updated)?.model).toBe('minimax-h3-image')
+    expect(getApiProfileModelGroups(updated, local.id, true, 'agent')[0].models).toEqual([
+      'qwen-image-2.1', 'flux-3-klein', 'minimax-h3-image',
+    ])
+  })
+
   it('keeps every model of a temporarily reused profile regardless of homepage visibility', () => {
     const settings = normalizeSettings({
       profiles: [profile('a', 'm1', { showInModelList: true }), profile('b', 'm2,m3')],

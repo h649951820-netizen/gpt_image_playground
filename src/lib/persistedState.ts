@@ -1,5 +1,5 @@
 import { GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_COMPLEXITIES, OUTPUT_FORMATS, type AgentConversation, type AgentInputDraft, type AppMode, type AppSettings, type FavoriteCollection, type InputImage, type MaskDraft, type PresetConfig, type TaskParams } from '../types'
-import { normalizePresetAgent, normalizeSettings } from './apiProfiles'
+import { FEI_5090_H3_MODEL, FEI_5090_PROFILE_ID, FEI_5090_PROVIDER_ID, normalizeModelList, normalizePresetAgent, normalizeSettings } from './apiProfiles'
 import { normalizeAgentConversations } from './agentConversationState'
 import { ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from './favoriteState'
 import { cleanStaleAgentInputDrafts, getPersistableAgentInputDrafts, isEmptyAgentInputDraft, normalizeAgentInputDraft, normalizeAgentInputDrafts, normalizeAgentInputDraftsByKey, saveGalleryInputDraft } from './inputDraftState'
@@ -146,10 +146,21 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
   }
 }
 
-export function migratePersistedState(persistedState: unknown, _version?: number): unknown {
+export function migratePersistedState(persistedState: unknown, version = 0): unknown {
   if (!isRecord(persistedState)) return persistedState
+  const settings = persistedState.settings
+  const migratedSettings = version < 3 && isRecord(settings) && Array.isArray(settings.profiles)
+    ? {
+        ...settings,
+        profiles: settings.profiles.map((profile) =>
+          isRecord(profile) && profile.id === FEI_5090_PROFILE_ID && profile.provider === FEI_5090_PROVIDER_ID && typeof profile.model === 'string'
+            ? { ...profile, model: normalizeModelList(`${profile.model}, ${FEI_5090_H3_MODEL}`) }
+            : profile),
+      }
+    : settings
   return {
     ...persistedState,
+    ...(migratedSettings !== settings ? { settings: migratedSettings } : {}),
     agentConversations: stripPersistedAgentConversations(persistedState.agentConversations),
   }
 }
