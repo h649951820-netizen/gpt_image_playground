@@ -24,7 +24,7 @@ import type {
   StoredImageThumbnail,
 } from './types'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_PARAMS } from './types'
-import { DEFAULT_SETTINGS, createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, getCustomProviderDefinition, mergeImportedSettings, mergePresetImportedSettings, normalizeSettings, resolveApiProfileModel, splitModelList, validateApiProfile } from './lib/apiProfiles'
+import { DEFAULT_SETTINGS, FEI_5090_H3_MODEL, FEI_5090_PROVIDER_ID, createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, getCustomProviderDefinition, mergeImportedSettings, mergePresetImportedSettings, normalizeSettings, resolveApiProfileModel, splitModelList, validateApiProfile } from './lib/apiProfiles'
 import { enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProviderDeletionPrevented } from './lib/presetConfig'
 import { dismissAllTooltips } from './lib/tooltipDismiss'
 import { getTaskPromptText, remapImageMentionsForOrder, replaceImageMentionsForApi, stripImageMentionMarkers } from './lib/promptImageMentions'
@@ -3089,6 +3089,7 @@ async function executeAgentRound(
     const callHybridImageApiSingle = async (opts: {
       taskId: string
       prompt: string
+      userEditRequest?: string
       referenceImageDataUrls: string[]
       referenceImageSourceUrls?: (string | null)[]
       taskParams: TaskParams
@@ -3100,10 +3101,13 @@ async function executeAgentRound(
       const abortFromRound = () => requestController.abort(opts.signal.reason)
       opts.signal.addEventListener('abort', abortFromRound, { once: true })
       taskRequestControllers.set(opts.taskId, requestController)
+      const editPrompt = replaceImageMentionsForApi(opts.prompt, opts.referenceImageDataUrls.length)
+      // 目标语言和单位以用户原话为准，Agent 的图像说明补充位置和排版。
+      const prompt = opts.userEditRequest ? `原始要求：${opts.userEditRequest}\n\n编辑说明：${editPrompt}` : editPrompt
       const result = await callImageApi({
         settings: imageRequestSettings,
         signal: requestController.signal,
-        prompt: replaceImageMentionsForApi(opts.prompt, opts.referenceImageDataUrls.length),
+        prompt,
         params: opts.taskParams,
         inputImageDataUrls: opts.referenceImageDataUrls,
         inputImageUrls: opts.referenceImageSourceUrls,
@@ -3176,6 +3180,9 @@ async function executeAgentRound(
         const result = await callHybridImageApiSingle({
           taskId,
           prompt: item.prompt,
+          userEditRequest: imageProfile.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL && references.dataUrls.length === 1
+            ? stripImageMentionMarkers(userMessage.content).trim()
+            : undefined,
           referenceImageDataUrls: references.dataUrls,
           referenceImageSourceUrls: references.sourceUrls,
           taskParams,

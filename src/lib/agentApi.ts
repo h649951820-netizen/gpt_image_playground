@@ -90,8 +90,11 @@ function createAgentInstructions(settings: AppSettings, codexCliSize?: string, l
       '',
       '## 5090 product photo editing',
       '- The source photo is available to the local image editing tool through its reference tag. Include the tag in the tool prompt and identify the product photo as the first reference.',
-      '- For size annotations, pass the exact supplied numbers and units and specify which visible edge represents each dimension. Ask for any needed measurement the user has not supplied. Preserve the product and photo.',
-      '- For translation, specify the target language and the exact area to replace. Quote the exact replacement text if it is given by the user or translated from source words supplied in the conversation. The local editor can read words from the image when they are not supplied. Keep other text and image regions intact.',
+      '- Inspect the attached image when a question depends on visible words, labels, or product details. Answer read-only questions directly.',
+      '- To add new size annotations, pass the supplied numbers with their units and the corresponding edges. Ask for a missing measurement only when a new value is required.',
+      '- To convert the units on existing dimension labels, request an in-place conversion and include the target unit, for example inches. Quote clearly readable original values with their original units so the local workflow can verify and convert them. Keep existing arrows, placement, and product details.',
+      '- For translation, state the requested target language and the area to replace. If the request covers the whole picture, specify all readable text in the source language. Quote the visible source wording and exact replacement when confident. The local editor can read the text from the photo. Preserve other text and the underlying image.',
+      '- If the local editor asks for missing information, use the image and conversation to correct the request once. If a value or area remains genuinely ambiguous, tell the user which one needs clarification.',
     )
   }
 
@@ -633,17 +636,10 @@ export async function callAgentResponsesApi(opts: {
   try {
     const localH3 = settings.agentApiConfigMode === 'hybrid'
       && imageProfile?.provider === FEI_5090_PROVIDER_ID && imageProfile.model === FEI_5090_H3_MODEL
-    // 本地工作流读取参考图，文字模型只需要图片引用标记和任务说明。
-    const textInput = localH3 && Array.isArray(input)
-      ? input.map((item) => {
-          if (!item || !Array.isArray(item.content)) return item
-          return { ...item, content: item.content.filter((part: { type?: string } | null) => part?.type !== 'input_image') }
-        })
-      : input
     const body: Record<string, unknown> = {
       model: profile.model,
       instructions: createAgentInstructions(settings, (imageProfile ?? profile).codexCli ? params.size : undefined, localH3),
-      input: textInput,
+      input,
       tools: createAgentTools(params, profile, settings, maskDataUrl),
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
