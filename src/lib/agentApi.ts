@@ -91,6 +91,7 @@ function createAgentInstructions(settings: AppSettings, codexCliSize?: string, l
       '## 5090 product photo editing',
       '- The source photo is available to the local image editing tool through its reference tag. Include the tag in the tool prompt and identify the product photo as the first reference.',
       '- Inspect the attached image when a question depends on visible words, labels, or product details. Answer read-only questions directly.',
+      '- When the user asks for several changes to the same photo, include every requested change in one image editing request for that photo. Verify that the result satisfies the complete request before saying it is done.',
       '- To add new size annotations, pass the supplied numbers with their units and the corresponding edges. Ask for a missing measurement only when a new value is required.',
       '- To convert the units on existing dimension labels, request an in-place conversion and include the target unit, for example inches. Quote clearly readable original values with their original units so the local workflow can verify and convert them. Keep existing arrows, placement, and product details.',
       '- For translation, state the requested target language and the area to replace. If the request covers the whole picture, specify all readable text in the source language. Quote the visible source wording and exact replacement when confident. The local editor can read the text from the photo. Preserve other text and the underlying image.',

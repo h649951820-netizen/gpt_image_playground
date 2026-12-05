@@ -111,6 +111,7 @@ describe('callAgentResponsesApi', () => {
     expect(body.tools.some((tool: { name?: string }) => tool.name === 'generate_image')).toBe(true)
     expect(body.input).toEqual(input)
     expect(body.instructions.includes('5090 product photo editing')).toBe(model === 'minimax-h3-image')
+    expect(body.instructions.includes('include every requested change in one image editing request')).toBe(model === 'minimax-h3-image')
     expect(body.instructions.includes('convert the units on existing dimension labels')).toBe(model === 'minimax-h3-image')
   })
 
